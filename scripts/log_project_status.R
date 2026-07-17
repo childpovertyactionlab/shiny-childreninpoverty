@@ -78,7 +78,7 @@ log_info("=== KEY FILES ===
 log_info("=== DEPLOYMENT INFO ===
 - Platform: shinyapps.io
 - Instance size: 3X-Large (8GB)
-- Data source: Databricks (sandbox.michael schema)
+- Data source: Databricks (gold.child_poverty schema, public-db workspace)
 - Tables: census_tracts_children_poverty, cities_100k_children_poverty")
 
 log_info("=== END STATUS UPDATE ===")

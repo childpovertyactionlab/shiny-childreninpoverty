@@ -2,8 +2,7 @@
 # Child Poverty Census Data Dashboard
 # Visualizes child poverty data across US cities with 100k+ population
 #
-# NOTE: Data is loaded from Databricks (sandbox.michael)
-# TODO: Update to production schema before deployment
+# NOTE: Data is loaded from Databricks (gold.child_poverty in the public-db workspace)
 
 # =============================================================================
 # SETUP
@@ -43,12 +42,17 @@ setup_cpal_google_fonts()
 # =============================================================================
 
 # Databricks configuration
-# NOTE: Currently using sandbox.michael for development
-# TODO: Update to production schema before deployment
-DATABRICKS_CATALOG <- "sandbox"
-DATABRICKS_SCHEMA <- "michael"
+# Data lives in the public-db workspace (gold.child_poverty)
+DATABRICKS_CATALOG <- "gold"
+DATABRICKS_SCHEMA <- "child_poverty"
 TRACTS_TABLE <- "census_tracts_children_poverty"
 CITIES_TABLE <- "cities_100k_children_poverty"
+
+# ACS 5-year vintage the data represents, used for UI source labels. Keep in
+# sync with acs_year in scripts/download_census_data.R on a data refresh.
+ACS_YEAR <- 2024
+ACS_SOURCE_LONG <- paste0("Data is from the ", ACS_YEAR, " American Community Survey 5-Year Estimates.")
+ACS_SOURCE_SHORT <- paste0("Source: ", ACS_YEAR, " ACS 5-Year")
 
 # Get Databricks credentials
 DATABRICKS_HOST <- Sys.getenv("DATABRICKS_HOST")
@@ -141,7 +145,7 @@ ui <- page_navbar(
           tags$p(
             class = "text-muted small mt-2 mb-0",
             "This dashboard shows data for all U.S. cities with a population over 100,000 residents. ",
-            "Data is from the 2023 American Community Survey 5-Year Estimates."
+            ACS_SOURCE_LONG
           )
         )
       ),
@@ -527,7 +531,7 @@ server <- function(input, output, session) {
       showcase = bsicons::bs_icon("people-fill"),
       theme = "secondary",
       p(paste0("children with ", city$city_poverty_rate_display, "% poverty rate")),
-      p(class = "small", "Source: 2023 ACS 5-Year")
+      p(class = "small", ACS_SOURCE_SHORT)
     )
   })
 
@@ -708,7 +712,7 @@ server <- function(input, output, session) {
       showcase = bsicons::bs_icon("graph-up"),
       theme = "danger",
       p(paste0("of all child poverty in ", city_name)),
-      p(class = "small", "Source: 2023 ACS 5-Year")
+      p(class = "small", ACS_SOURCE_SHORT)
     )
   })
 
@@ -897,7 +901,7 @@ server <- function(input, output, session) {
       showcase = bsicons::bs_icon("graph-up"),
       theme = "success",
       p(paste0("of all child poverty in ", city_name)),
-      p(class = "small", "Source: 2023 ACS 5-Year")
+      p(class = "small", ACS_SOURCE_SHORT)
     )
   })
 
