@@ -376,6 +376,36 @@ Only the `app/` directory is deployed:
 - `R/databricks.R` - Databricks REST API functions
 - `R/utils.R` - Helper functions
 - `www/custom.css` - Custom responsive styles
+- `_brand.yml` - bslib brand theming (needs the `brand.yml` R package at runtime)
+
+### Regenerating manifest.json (IMPORTANT)
+
+Posit Connect Cloud builds the app's R environment from `app/manifest.json`.
+Regenerate it whenever `app/app.R` or its dependencies change:
+
+```r
+setwd("app"); rsconnect::writeManifest(appDir = ".")
+```
+
+Caveats learned the hard way:
+
+- **`writeManifest()` snapshots the package versions installed on the machine
+  that runs it.** Regenerating on a machine with newer packages than the last
+  good deploy silently upgrades them in the manifest. Prefer regenerating in an
+  environment matching the deploy target (or check the resulting version diff).
+- **`brand.yml` / bslib pairing:** bslib >= 0.10 resolves `_brand.yml` via the
+  standalone `brand.yml` package, which bslib lists only under *Suggests* -
+  `writeManifest()` will NOT capture it automatically. `app.R` loads it with an
+  explicit `library(brand.yml)` so it lands in the manifest. Without it the
+  deploy fails at startup with:
+  `Error in brand_resolve(brand) : The package "brand.yml" is required.`
+  (Suggests-only runtime deps in general must be referenced in code to be
+  captured.)
+- **Never let the manifest bundle `.Renviron`.** After regenerating, confirm
+  `.Renviron` is absent from the `files` list - it holds secrets and must not
+  ship. `.Renviron` is gitignored; keep it that way.
+- After regenerating, sanity-check: `jsonlite::fromJSON("manifest.json")` and
+  verify every package in `app.R`'s `library()` calls appears in `$packages`.
 
 ### Responsive Layout Notes
 
