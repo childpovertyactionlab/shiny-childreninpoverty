@@ -13,6 +13,7 @@ library(tidycensus)
 library(tidyverse)
 library(sf)
 library(arrow)
+library(glue)
 
 # Source logging utilities and initialize
 source("R/logging.R")
@@ -68,12 +69,24 @@ state_fips <- c(
 # Minimum city population threshold
 min_city_pop <- 100000
 
+# ACS 5-year vintage to download. Bump this one value for a data refresh;
+# app/app.R has a matching ACS_YEAR constant for the UI source labels.
+acs_year <- 2024
+
+# Cache TIGER/Line shapefiles across runs so a retry or re-run doesn't
+# re-download the (often multi-MB) geometry for a state that already has it.
+options(tigris_use_cache = TRUE)
+
+# Abort the run if this many states fail back-to-back (both attempts) - a sign
+# the API is down for everyone rather than a per-state hiccup.
+max_consecutive_failures <- 3
+
 # =============================================================================
 # DATA DOWNLOAD FUNCTIONS
 # =============================================================================
 
 #' Download census tract data for a single state
-download_tracts_state <- function(state_fips, variables, year = 2023) {
+download_tracts_state <- function(state_fips, variables, year) {
   tryCatch({
     get_acs(
       geography = "tract",
@@ -91,7 +104,7 @@ download_tracts_state <- function(state_fips, variables, year = 2023) {
 }
 
 #' Download place (city) data for a single state
-download_places_state <- function(state_fips, variables, year = 2023) {
+download_places_state <- function(state_fips, variables, year) {
   tryCatch({
     get_acs(
       geography = "place",
@@ -108,15 +121,24 @@ download_places_state <- function(state_fips, variables, year = 2023) {
   })
 }
 
+#' Path to the cache file for one state's data of a given type and vintage
+cache_path <- function(data_type, year, fips) {
+  file.path(cache_dir, paste0(data_type, "_", year, "_", fips, ".rds"))
+}
+
 #' Download data for all states/territories with progress tracking and caching
 #' @param data_type Either "tracts" or "places" - used for cache file naming
-download_all_states <- function(download_fn, variables, data_type, year = 2023) {
+#' @param max_attempts Attempts per state before giving up on it (>=1)
+download_all_states <- function(download_fn, variables, data_type, year = acs_year,
+                                max_attempts = 2) {
   total_states <- length(state_fips)
   results <- vector("list", total_states)
+  failed_states <- character(0)
+  consecutive_failures <- 0
 
   # Count cached vs to-download
   cached_count <- sum(sapply(state_fips, function(fips) {
-    file.exists(file.path(cache_dir, paste0(data_type, "_", fips, ".rds")))
+    file.exists(cache_path(data_type, year, fips))
   }))
 
   if (cached_count > 0) {
@@ -125,28 +147,52 @@ download_all_states <- function(download_fn, variables, data_type, year = 2023) 
 
   for (i in seq_along(state_fips)) {
     fips <- state_fips[i]
-    cache_file <- file.path(cache_dir, paste0(data_type, "_", fips, ".rds"))
+    cache_file <- cache_path(data_type, year, fips)
 
     if (file.exists(cache_file)) {
-      # Load from cache
       log_info("[{i}/{total_states}] ({round((i / total_states) * 100)}%) Loading cached: {fips}")
       results[[i]] <- readRDS(cache_file)
-    } else {
-      # Download and cache
-      log_info("[{i}/{total_states}] ({round((i / total_states) * 100)}%) Downloading: {fips}")
-      results[[i]] <- download_fn(fips, variables, year)
+      consecutive_failures <- 0
+      next
+    }
 
-      if (!is.null(results[[i]])) {
-        saveRDS(results[[i]], cache_file)
+    # Download with retries. Census API calls can fail transiently (throttling,
+    # timeouts), so pause and retry before giving up on a state.
+    log_info("[{i}/{total_states}] ({round((i / total_states) * 100)}%) Downloading: {fips}")
+    result <- NULL
+    for (attempt in seq_len(max_attempts)) {
+      result <- download_fn(fips, variables, year)
+      if (!is.null(result)) break
+      if (attempt < max_attempts) {
+        log_info("Attempt {attempt} for state {fips} failed; retrying after 30s...")
+        Sys.sleep(30)
+      }
+    }
+
+    if (!is.null(result)) {
+      saveRDS(result, cache_file)
+      results[[i]] <- result
+      consecutive_failures <- 0
+    } else {
+      log_warn("State {fips} failed after {max_attempts} attempts")
+      failed_states <- c(failed_states, fips)
+      consecutive_failures <- consecutive_failures + 1
+      # Circuit breaker: bail out rather than grind through 52 doomed states
+      # (each costing a retry + 30s pause) when the API is down for everyone.
+      if (consecutive_failures >= max_consecutive_failures) {
+        stop(glue("Aborting: {consecutive_failures} states failed back-to-back ",
+                  "(last: {fips}). The Census API may be down. Fix the issue and ",
+                  "re-run - cached states will be reused."))
       }
     }
   }
 
-  # Remove NULLs and bind rows
-  results <- results[!sapply(results, is.null)]
-
-  if (length(results) == 0) {
-    stop("No data downloaded successfully")
+  # Fail loudly on partial data: a dataset silently missing whole states would
+  # be uploaded as if it were national. Cached states are reused on re-run.
+  if (length(failed_states) > 0) {
+    stop(glue("{length(failed_states)} state(s) failed to download: ",
+              "{paste(failed_states, collapse = ', ')}. ",
+              "Not proceeding with an incomplete dataset - re-run to retry them."))
   }
 
   bind_rows(results)
@@ -156,9 +202,10 @@ download_all_states <- function(download_fn, variables, data_type, year = 2023) 
 # MAIN EXECUTION
 # =============================================================================
 
-# Check for Census API key
+# The Census API requires a key (keyless access was discontinued - requests
+# get a 302 redirect to missing_key.html)
 if (Sys.getenv("CENSUS_API_KEY") == "") {
-  log_error("Census API key not found. Please run: census_api_key('YOUR_KEY', install = TRUE)")
+  log_error("CENSUS_API_KEY not set. Get a key at https://api.census.gov/data/key_signup.html, then run: census_api_key('YOUR_KEY', install = TRUE)")
   stop("Census API key not found.")
 }
 

@@ -4,7 +4,7 @@ A Shiny dashboard for exploring U.S. Census data on child poverty at the census 
 
 ## Features
 
-- **Interactive Maps**: Explore child poverty data across 346 U.S. cities with 100k+ population
+- **Interactive Maps**: Explore child poverty data across 351 U.S. cities with 100k+ population
 - **Three Analysis Views**:
   - Where do children live? (total population)
   - Where do children in poverty live? (concentration)
@@ -16,10 +16,11 @@ A Shiny dashboard for exploring U.S. Census data on child poverty at the census 
 
 ## Data Source
 
-- **American Community Survey (ACS)** 5-year estimates via Census API
+- **American Community Survey (ACS)** 5-year estimates via Census API (current vintage: 2020–2024)
 - **Variables**: S1701 (Poverty Status) and B01003 (Total Population)
 - **Geography**: Census tracts intersecting cities with 100k+ population
 - **Coverage**: All 50 states, DC, and Puerto Rico
+- **Serving**: Processed data lives in Databricks (`gold.child_poverty`, public-db workspace); the deployed app queries it via the SQL Statement REST API
 
 ## Installation
 
@@ -54,25 +55,28 @@ A Shiny dashboard for exploring U.S. Census data on child poverty at the census 
 
 ### Quick Start (with existing data)
 
-If data files already exist:
+The app reads its data from Databricks, so set `DATABRICKS_HOST`, `DATABRICKS_TOKEN`,
+`DATABRICKS_WAREHOUSE_ID`, and `MAPBOX_PUBLIC_TOKEN` in `.Renviron` (see CLAUDE.md for
+the public-db workspace values), then:
 ```r
 shiny::runApp("app")
 ```
 
-### Full Pipeline
+### Full Pipeline (data refresh)
 
-To download fresh data and run the app:
+To download fresh ACS data and publish it to Databricks:
 ```r
-# Step 1: Download census data (~15 min, cached)
+# Step 1: Download census data (~15 min, cached). Bump `acs_year` in this
+# script to change the ACS vintage.
 source("scripts/download_census_data.R")
 
 # Step 2: Enrich data with derived columns
 source("R/prepare_data_for_databricks.R")
 
-# Step 3: Bundle data for app
-source("scripts/refresh_app_data.R")
+# Step 3: Upload to Databricks (gold.child_poverty in the public-db workspace)
+source("scripts/upload_to_databricks.R")
 
-# Step 4: Run the app
+# Step 4: Run the app (queries the refreshed Databricks tables)
 shiny::runApp("app")
 ```
 

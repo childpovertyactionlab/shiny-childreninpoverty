@@ -1,9 +1,9 @@
 # upload_to_databricks.R
 # Script to upload enriched census data to Databricks
 #
-# NOTE: Data is currently stored in sandbox.michael for development.
-# TODO: Move to a production schema (e.g., prod.census or prod.child_poverty)
-#       before deploying to production.
+# Data lives in gold.child_poverty in the public-db workspace
+# (https://dbc-8fc76839-251f.cloud.databricks.com). DATABRICKS_HOST/TOKEN/
+# WAREHOUSE_ID in .Renviron must point at that workspace.
 #
 # This script uploads parquet files to a Databricks Unity Catalog volume,
 # then creates tables from those files using the REST API.
@@ -19,11 +19,9 @@ init_logging("upload_databricks")
 # CONFIGURATION
 # =============================================================================
 
-# Databricks catalog and schema
-# NOTE: Currently using sandbox.michael for development
-# TODO: Update to production schema before deployment
-DATABRICKS_CATALOG <- "sandbox"
-DATABRICKS_SCHEMA  <- "michael"
+# Databricks catalog and schema (public-db workspace)
+DATABRICKS_CATALOG <- "gold"
+DATABRICKS_SCHEMA  <- "child_poverty"
 
 # Table names for the data
 TRACTS_TABLE <- "census_tracts_children_poverty"
@@ -31,6 +29,12 @@ CITIES_TABLE <- "cities_100k_children_poverty"
 
 # Volume for staging files (will be created if it doesn't exist)
 VOLUME_NAME <- "child_poverty_staging"
+
+# Guard: gold.child_poverty lives only in the public-db workspace. This script
+# DROPs and re-CREATEs those tables, so refuse to run if .Renviron points
+# somewhere else (e.g. stale east-2 credentials) to avoid clobbering the wrong
+# catalog or creating orphan tables in an unexpected workspace.
+EXPECTED_HOST_SUBSTR <- "dbc-8fc76839-251f"
 
 # =============================================================================
 # LOAD ENVIRONMENT AND DATA
@@ -54,6 +58,13 @@ if (DATABRICKS_HOST == "" || DATABRICKS_TOKEN == "") {
 # Ensure host has https:// prefix
 if (!grepl("^https?://", DATABRICKS_HOST)) {
   DATABRICKS_HOST <- paste0("https://", DATABRICKS_HOST)
+}
+
+# Refuse to DROP/CREATE production tables against the wrong workspace
+if (!grepl(EXPECTED_HOST_SUBSTR, DATABRICKS_HOST, fixed = TRUE)) {
+  stop(glue("DATABRICKS_HOST ({DATABRICKS_HOST}) is not the expected public-db ",
+            "workspace (contains '{EXPECTED_HOST_SUBSTR}'). Refusing to modify ",
+            "{DATABRICKS_CATALOG}.{DATABRICKS_SCHEMA} - check .Renviron."))
 }
 
 # Load the enriched parquet files

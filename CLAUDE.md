@@ -99,9 +99,9 @@ log_error("Error message")
 - `census_tracts_children_poverty_enriched.parquet` - With poverty_rate, tract_label
 - `cities_100k_children_poverty_enriched.parquet` - With city_poverty_rate, tract_count
 
-**Databricks tables:**
-- `sandbox.michael.census_tracts_children_poverty` - Enriched tract data
-- `sandbox.michael.cities_100k_children_poverty` - Enriched city data
+**Databricks tables (public-db workspace):**
+- `gold.child_poverty.census_tracts_children_poverty` - Enriched tract data
+- `gold.child_poverty.cities_100k_children_poverty` - Enriched city data
 
 ## Running the App
 
@@ -165,21 +165,24 @@ For the Mapbox token, use the CPAL Analytics token or create one at https://mapb
 
 ### Current Schema Location
 
-**Development**: `sandbox.michael`
+**Production**: `gold.child_poverty` in the **public-db workspace**
+(`https://dbc-8fc76839-251f.cloud.databricks.com`)
 - Tables:
-  - `sandbox.michael.census_tracts_children_poverty`
-  - `sandbox.michael.cities_100k_children_poverty`
+  - `gold.child_poverty.census_tracts_children_poverty`
+  - `gold.child_poverty.cities_100k_children_poverty`
 - Staging volume (for data refresh):
-  - `/Volumes/sandbox/michael/child_poverty_staging/`
+  - `/Volumes/gold/child_poverty/child_poverty_staging/`
+- SQL warehouse: `CPAL - Serverless SQL` (`8142ee381e9bef88`, serverless, 5-min auto-stop)
 
-### TODO: Production Migration
+Migrated from `sandbox.michael` in the east-2 workspace on 2026-07-17. The old
+sandbox tables still exist but are no longer read by the app.
 
-Before production deployment, migrate tables to a production schema:
-1. Create production schema (e.g., `prod.child_poverty` or `prod.census`)
-2. Copy/move tables from `sandbox.michael` to production schema
-3. Update `DATABRICKS_CATALOG` and `DATABRICKS_SCHEMA` in:
-   - `app/app.R`
-   - `scripts/upload_to_databricks.R`
+### TODO: Lakebase Migration
+
+Planned follow-up: move to Databricks Lakebase (managed Postgres) following the
+`parcel-block-walking` repo's pattern (`migrations/lakebase/README.md` there is
+the runbook). Would replace `app/R/databricks.R` with a DBI/RPostgres/pool query
+layer and retire the serverless warehouse dependency.
 
 ---
 
@@ -302,7 +305,7 @@ while (result$status$state %in% c("PENDING", "RUNNING")) {
 source("R/databricks.R")
 
 tracts <- databricks_query(
-  sql = "SELECT * FROM sandbox.michael.census_tracts_children_poverty",
+  sql = "SELECT * FROM gold.child_poverty.census_tracts_children_poverty",
   host = Sys.getenv("DATABRICKS_HOST"),
   token = Sys.getenv("DATABRICKS_TOKEN"),
   warehouse_id = Sys.getenv("DATABRICKS_WAREHOUSE_ID")
@@ -334,9 +337,9 @@ center_lat <- unname((bbox["ymin"] + bbox["ymax"]) / 2)
 
 ### Pre-Deployment Checklist
 
-1. **Verify Databricks tables exist** - Data should already be uploaded to `sandbox.michael`
+1. **Verify Databricks tables exist** - Data should already be uploaded to `gold.child_poverty` in the public-db workspace
 2. **Test app locally** - Run `shiny::runApp("app")` and verify all tabs work
-3. **Confirm environment variables** - All 4 required variables must be set
+3. **Confirm environment variables** - All 4 required variables must be set, with `DATABRICKS_HOST`/`DATABRICKS_TOKEN`/`DATABRICKS_WAREHOUSE_ID` pointing at the **public-db** workspace (not east-2)
 
 ### Deployment Steps
 
