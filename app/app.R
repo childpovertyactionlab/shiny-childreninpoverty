@@ -10,6 +10,10 @@
 
 library(shiny)
 library(bslib)
+# bslib >= 0.10 resolves _brand.yml via the standalone brand.yml package, which
+# it only Suggests. Load it explicitly so the deploy manifest captures it -
+# otherwise brand_resolve() fails at startup on Posit Connect Cloud.
+library(brand.yml)
 library(bsicons)
 library(tidyverse)
 library(sf)
